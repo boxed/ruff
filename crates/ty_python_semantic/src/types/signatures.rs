@@ -22,6 +22,7 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use smallvec::{SmallVec, smallvec_inline};
 
 use super::{DynamicType, Type, TypeVarVariance, UnionType, any_over_type, semantic_index};
+use crate::names_to_types::resolve_implicit_declared_type;
 use crate::types::constraints::{
     CandidateSolutions, ConstraintProvenance, ConstraintSet, ConstraintSetBuilder, Construction,
     ConstructionBudget, IteratorConstraintsExtension,
@@ -6342,12 +6343,24 @@ impl<'db> Parameter<'db> {
         parameter: &ast::Parameter,
         kind: ParameterKind<'db>,
     ) -> Self {
-        let definition = Some(index.expect_single_definition(parameter));
+        let parameter_definition = index.expect_single_definition(parameter);
+        let definition = Some(parameter_definition);
 
         let (annotated_type, inferred_annotation, annotation_flags, has_starred_annotation) =
             if let Some(annotation) = parameter.annotation() {
                 let (ty, flags) = infer_annotation(annotation);
                 (ty, false, flags, annotation.is_starred_expr())
+            } else if !matches!(
+                kind,
+                ParameterKind::Variadic { .. } | ParameterKind::KeywordVariadic { .. }
+            ) && let Some(implicit_ty) = resolve_implicit_declared_type(
+                db,
+                parameter_definition.program_file(db),
+                parameter.name.id.as_str(),
+            ) {
+                // Apply the project's `names-to-types` mapping for unannotated
+                // parameters, making `def x(foo):` behave like `def x(foo: Foo)`.
+                (implicit_ty, false, TypeExpressionFlags::empty(), false)
             } else {
                 (Type::unknown(), true, TypeExpressionFlags::empty(), false)
             };

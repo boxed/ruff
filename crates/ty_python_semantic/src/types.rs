@@ -9366,7 +9366,7 @@ impl<'db> Type<'db> {
     /// Use this only when an over-approximation is sound, such as constructor inference or a
     /// source-side relation. Target-side subtype checks must use [`Self::to_instance`].
     #[must_use]
-    fn to_instance_approximation(
+    pub(crate) fn to_instance_approximation(
         self,
         db: &'db dyn Db,
         env: &ProgramEnvironment<'db>,
@@ -9753,7 +9753,7 @@ impl<'db> Type<'db> {
     /// Note: the return type of `type(obj)` is subtly different from this.
     /// See `Self::dunder_class` for more details.
     #[must_use]
-    fn to_meta_type(self, db: &'db dyn Db, env: &ProgramEnvironment<'db>) -> Type<'db> {
+    pub(crate) fn to_meta_type(self, db: &'db dyn Db, env: &ProgramEnvironment<'db>) -> Type<'db> {
         self.to_meta_type_with_recursion(db, env, &TypeRecursionContext::default())
     }
 

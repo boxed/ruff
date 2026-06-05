@@ -23,7 +23,7 @@ use ruff_text_size::{Ranged, TextRange};
 use rustc_hash::{FxHashMap, FxHashSet};
 use smallvec::SmallVec;
 use strum::IntoEnumIterator;
-use ty_module_resolver::{ImportingFile, ModuleName, resolve_module};
+use ty_module_resolver::{ImportingFile, ModuleName, file_to_module, resolve_module};
 use ty_python_core::ast_ids::HasScopedUseId;
 use ty_python_core::statement::StatementInner;
 
@@ -35,6 +35,8 @@ use super::{
     infer_definition_types, infer_expression_types, infer_unpack_types,
 };
 use crate::diagnostic::format_enumeration;
+use crate::monkey_patched_attributes::resolve_monkey_patched_attribute;
+use crate::names_to_types::resolve_implicit_declared_type;
 use crate::place::{
     DefinedPlace, Definedness, LookupError, Place, PlaceAndQualifiers, TypeOrigin,
     loop_header_reachability, module_type_implicit_global_declaration,
@@ -64,6 +66,7 @@ use crate::types::class::{
     ClassLiteral, CodeGeneratorKind, FrozenDataclassDispatch, MethodDecorator,
     TypedDictGetOverloads,
 };
+use crate::types::class_base::ClassBase;
 use crate::types::constraints::{CandidateSolutions, ConstraintSetBuilder, Solutions};
 use crate::types::context::{InferContext, InferContextResult};
 use crate::types::dedicated::pydantic;
@@ -235,6 +238,20 @@ fn should_preserve_inferred_binding_type(ty: Type<'_>) -> bool {
     // Dataclass field specifiers carry metadata in the inferred RHS type; replacing it with the
     // declared field type would lose settings like `init=False`.
     matches!(ty, Type::KnownInstance(KnownInstanceType::Field(_)))
+}
+
+fn is_variadic_parameter_definition(kind: &DefinitionKind<'_>) -> bool {
+    matches!(
+        kind,
+        DefinitionKind::Parameter(
+            ParameterDefinitionNodeKind::VariadicPositionalParameter(_)
+                | ParameterDefinitionNodeKind::VariadicKeywordParameter(_),
+        ) | DefinitionKind::LambdaParameter(LambdaParameterDefinitionNodeKind {
+            parameter: ParameterDefinitionNodeKind::VariadicPositionalParameter(_)
+                | ParameterDefinitionNodeKind::VariadicKeywordParameter(_),
+            ..
+        })
+    )
 }
 
 /// We currently store one dataclass field-specifiers inline, because that covers standard
@@ -1817,11 +1834,31 @@ impl<'db, 'ast> TypeInferenceBuilder<'db, 'ast> {
             Place::Undefined => None,
         };
 
-        let type_context = match resolved_place {
+        let mut type_context = match resolved_place {
             Place::Defined(place) if !qualifier_only => TypeContext::from(place.ty),
             Place::Undefined if !place.is_symbol() => self.fallback_member_type_context(node),
             _ => TypeContext::default(),
         };
+
+        // If there is still no declared type, fall back to the project's
+        // `[tool.ty.analysis.names-to-types]` mapping (if any). This implements
+        // the "implicit declared type" feature: configuring `foo = "mypkg.Foo"`
+        // makes `foo = ...` behave as if it had been written `foo: Foo = ...`.
+        //
+        // Variadic parameters (`*args`, `**kwargs`) are skipped: their symbol
+        // names refer to a tuple / dict at runtime, not to a single value of
+        // the mapped type.
+        let mut implicit_declared = false;
+        if type_context.expected_type().is_none()
+            && !qualifier_only
+            && !is_variadic_parameter_definition(binding.kind(db))
+            && let PlaceExprRef::Symbol(symbol) = place_table.place(place_id)
+            && let Some(implicit_ty) =
+                resolve_implicit_declared_type(self.db(), self.program_file(), symbol.name().as_str())
+        {
+            type_context = TypeContext::from(implicit_ty);
+            implicit_declared = true;
+        }
 
         AddBinding {
             type_context,
@@ -1831,6 +1868,7 @@ impl<'db, 'ast> TypeInferenceBuilder<'db, 'ast> {
             qualifiers,
             is_local,
             has_final_declaration,
+            implicit_declared,
         }
     }
 
@@ -4902,6 +4940,7 @@ impl<'db, 'ast> TypeInferenceBuilder<'db, 'ast> {
                 qualifiers: TypeQualifiers::empty(),
                 is_local: true,
                 has_final_declaration: false,
+                implicit_declared: false,
             };
             let target_ty = if let Some(value) = value {
                 // Infer the value as an ordinary assignment without using the rejected annotation
@@ -11835,6 +11874,20 @@ impl<'db, 'ast> TypeInferenceBuilder<'db, 'ast> {
             value_type = Type::TypeVar(bound_typevar);
         }
 
+        // If a `monkey-patched-attributes` entry applies to this receiver and
+        // attribute, return its configured type immediately. This bypasses the
+        // normal lookup (and any `unresolved-attribute` diagnostic) since the
+        // user has explicitly declared that the attribute exists at runtime.
+        if let Some(monkey_patched_ty) =
+            resolve_monkey_patched_attribute(db, self.program_file(), value_type, attr.id.as_str())
+        {
+            return Ok(TypeAndQualifiers::new(
+                monkey_patched_ty,
+                TypeOrigin::Declared,
+                TypeQualifiers::empty(),
+            ));
+        }
+
         let mut assigned_type = None;
         let place_expr = self.source_place(ast::ExprRef::Attribute(attribute));
         if let Some(place_expr) = &place_expr {
@@ -11978,6 +12031,28 @@ impl<'db, 'ast> TypeInferenceBuilder<'db, 'ast> {
                                 }
                             }
                         }
+                        return fallback();
+                    }
+
+                    // iommi's `MainMenuMiddleware` adds `iommi_main_menu` to Django's
+                    // `HttpRequest` at runtime. Suppress the diagnostic for that specific
+                    // attribute on any `HttpRequest` (or subclass) instance.
+                    if attr_name == "iommi_main_menu"
+                        && let Type::NominalInstance(instance) = value_type
+                        && instance.class(db, env).iter_mro(db).any(|base| {
+                            if let ClassBase::Class(class) = base
+                                && class.name(db) == "HttpRequest"
+                            {
+                                file_to_module(
+                                    db,
+                                    class.class_literal(db).program_file(db).resolver_file(db),
+                                )
+                                    .is_some_and(|m| m.name(db).as_str() == "django.http.request")
+                            } else {
+                                false
+                            }
+                        })
+                    {
                         return fallback();
                     }
 
@@ -12156,6 +12231,22 @@ impl<'db, 'ast> TypeInferenceBuilder<'db, 'ast> {
         // Even if we can obtain the attribute type based on the assignments, we still perform default type inference
         // (to report errors).
         let inferred_type = assigned_type.unwrap_or(resolved_type);
+
+        // If the attribute name appears in the project's `names-to-types`
+        // mapping, the user has declared "this name is always this type" — so
+        // we override whatever the type checker resolved. This applies even
+        // when the receiver is a known type whose attribute has a different
+        // type (e.g. Django's `request.user: AbstractBaseUser | AnonymousUser`
+        // can be overridden with `user = "mypkg.User"`).
+        if let Some(implicit_ty) = resolve_implicit_declared_type(db, self.program_file(), attr.id.as_str())
+        {
+            return Ok(TypeAndQualifiers::new(
+                implicit_ty,
+                TypeOrigin::Declared,
+                TypeQualifiers::empty(),
+            ));
+        }
+
         lookup_result
             .map(|_| inferred_type)
             .map_err(|_| inferred_type)
@@ -14141,6 +14232,14 @@ struct AddBinding<'db, 'ast> {
     is_local: bool,
     /// Whether `Final` comes from an actual declaration, rather than an import.
     has_final_declaration: bool,
+    /// `true` when [`type_context`] came from the project's `names-to-types`
+    /// mapping rather than an in-source declaration. In that case we widen the
+    /// bound type to match the declared type, so that the name's revealed type
+    /// matches what the mapping promised — analogous to writing
+    /// `name: T = ...` explicitly.
+    ///
+    /// [`type_context`]: AddBinding::type_context
+    implicit_declared: bool,
 }
 
 impl<'db, 'ast> AddBinding<'db, 'ast> {
@@ -14216,6 +14315,15 @@ impl<'db, 'ast> AddBinding<'db, 'ast> {
             builder.discard_dict_key_assignments_for(self.binding);
 
             // Allow declarations to override inference in case of invalid assignment.
+            bound_ty = declared_ty;
+        } else if self.implicit_declared
+            && let Some(declared_ty) = declared_ty
+        {
+            // For implicit declarations from `names-to-types`, widen the bound
+            // type to the declared type even when the value is assignable. This
+            // mirrors the behavior of an explicit `name: T = ...`: revealing the
+            // name's type later should show `T`, not the narrower literal type
+            // of the right-hand side.
             bound_ty = declared_ty;
         }
         // In the following cases, the bound type may not be the same as the RHS value type.

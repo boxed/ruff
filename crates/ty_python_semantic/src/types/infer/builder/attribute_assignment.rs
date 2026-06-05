@@ -3,6 +3,7 @@ use ruff_text_size::Ranged;
 use smallvec::{SmallVec, smallvec};
 
 use super::{ArgumentsIter, MultiInferenceGuard, TypeInferenceBuilder};
+use crate::monkey_patched_attributes::resolve_monkey_patched_attribute;
 use crate::place::{DefinedPlace, Definedness, Place, PlaceAndQualifiers, TypeOrigin};
 use crate::types::attribute_write::{
     AttributeWriteRequirement, ClassAttributeWriteMember, DescriptorSetterDomain,
@@ -41,6 +42,45 @@ impl<'db> TypeInferenceBuilder<'db, '_> {
         emit_diagnostics: bool,
     ) -> bool {
         let db = self.db();
+
+        // If a `monkey-patched-attributes` entry applies, validate the value
+        // against the configured type. This bypasses the normal lookup (and
+        // any `missing-attribute` diagnostic) so monkey-patching the
+        // attribute is accepted by ty.
+        if let Some(write_ty) =
+            resolve_monkey_patched_attribute(db, self.program_file(), object_ty, attribute)
+        {
+            let env = self.program_environment();
+            let value_ty = infer_value_ty(self, TypeContext::from(write_ty));
+            if value_ty.is_assignable_to(db, env, write_ty) {
+                return true;
+            }
+            // Assigning a function onto the *class object* installs a method:
+            // when later accessed on an instance, its first parameter (`self`)
+            // is bound. So also accept the value if its method-bound form (with
+            // `self` stripped) matches the configured instance-side type — e.g.
+            // `AnonymousUser.is_team_lead = lambda self: False` against a
+            // configured `() -> bool`.
+            if object_ty.to_class_type(db).is_some()
+                && let Type::Callable(callable) = value_ty
+                && let Some(receiver) = object_ty.to_instance_approximation(db, env)
+                && Type::Callable(callable.bind_self(db, env, receiver, receiver))
+                    .is_assignable_to(db, env, write_ty)
+            {
+                return true;
+            }
+            if emit_diagnostics {
+                report_invalid_attribute_assignment(
+                    &self.context,
+                    target.range(),
+                    write_ty,
+                    value_ty,
+                    attribute,
+                );
+            }
+            return false;
+        }
+
         let requirement =
             attribute_write_requirement(db, self.program_environment(), object_ty, attribute, None);
         let mut deprecation = (emit_diagnostics && self.context.is_lint_enabled(&DEPRECATED))
