@@ -526,7 +526,7 @@ impl Project {
 
         let mut diagnostics = self.check_settings(db);
 
-        // Validate `monkey-patched-attributes` entries here rather than at
+        // Validate `attribute-types` entries here rather than at
         // config-load time: resolving their class/type paths needs the
         // `Program` (search paths), which is only set up by the time we check.
         if let Some(attributes) = self
@@ -534,10 +534,10 @@ impl Project {
             .options()
             .analysis
             .as_ref()
-            .and_then(|analysis| analysis.monkey_patched_attributes.as_ref())
+            .and_then(|analysis| analysis.attribute_types.as_ref())
         {
             diagnostics.extend(
-                crate::metadata::options::validate_monkey_patched_attributes(
+                crate::metadata::options::validate_attribute_types(
                     db,
                     self.program(db),
                     attributes,

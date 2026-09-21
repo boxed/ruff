@@ -117,11 +117,12 @@ any module where the first component contains the substring `test`, use `*test*.
 
 ---
 
-### `monkey-patched-attributes`
+### `attribute-types`
 
-Per-class attribute type declarations for attributes that exist at
-runtime but are not visible to the type checker (e.g. attributes
-installed by a framework or by an explicit monkey patch).
+Per-class attribute types, for attributes whose type the class's own
+source or stubs don't give: one a framework installs at runtime, one a
+project configures (Django's `request.user` is whatever
+`AUTH_USER_MODEL` names), or one added by an explicit patch.
 
 Each key has the form `module.path.Class.attribute`; the last segment
 is the attribute name and the prefix is the dotted path to the class
@@ -129,9 +130,9 @@ is the attribute name and the prefix is the dotted path to the class
 
 Each value is a type expression. Usually it is a dotted path to a class
 (the resolved type is its *instance* type), but it may also be a
-`Callable[[ArgType, ...], ReturnType]` — handy for methods that are
-monkey-patched in. `typing.Callable`, `collections.abc.Callable`, and a
-bare `Callable` are all accepted, as is the gradual `Callable[..., R]`.
+`Callable[[ArgType, ...], ReturnType]` — for an attribute that is a
+method. `typing.Callable`, `collections.abc.Callable`, and a bare
+`Callable` are all accepted, as is the gradual `Callable[..., R]`.
 
 When ty resolves `obj.attribute` and `obj` is an instance of the named
 class (or a subclass), or the class object itself, the configured type
@@ -147,7 +148,7 @@ emitted even if the attribute is not declared on the class.
 === "pyproject.toml"
 
     ```toml
-    [tool.ty.analysis.monkey-patched-attributes]
+    [tool.ty.analysis.attribute-types]
     "django.http.HttpRequest.user" = "mypkg.User"
     "django.contrib.auth.models.AnonymousUser.has_group" = "typing.Callable[[str], bool]"
     ```
@@ -155,7 +156,7 @@ emitted even if the attribute is not declared on the class.
 === "ty.toml"
 
     ```toml
-    [analysis.monkey-patched-attributes]
+    [analysis.attribute-types]
     "django.http.HttpRequest.user" = "mypkg.User"
     "django.contrib.auth.models.AnonymousUser.has_group" = "typing.Callable[[str], bool]"
     ```
@@ -167,7 +168,9 @@ emitted even if the attribute is not declared on the class.
 Implicit `name -> Type` mapping that declares the type of unannotated
 names. When set, ty treats `name = value` as if the user had written
 `name: Type = value`. The mapping also applies to unannotated function
-and lambda parameters and to attribute accesses.
+and lambda parameters, and to attribute accesses — except on an object
+whose class comes from outside the project, which owns its own
+attributes; use `attribute-types` to declare one of those.
 
 Each value is a dotted path to a class. A bare name resolves against
 `builtins` (so `n = "int"` is equivalent to `n = "builtins.int"`).
@@ -909,11 +912,12 @@ any module where the first component contains the substring `test`, use `*test*.
 
 ---
 
-#### `monkey-patched-attributes`
+#### `attribute-types`
 
-Per-class attribute type declarations for attributes that exist at
-runtime but are not visible to the type checker (e.g. attributes
-installed by a framework or by an explicit monkey patch).
+Per-class attribute types, for attributes whose type the class's own
+source or stubs don't give: one a framework installs at runtime, one a
+project configures (Django's `request.user` is whatever
+`AUTH_USER_MODEL` names), or one added by an explicit patch.
 
 Each key has the form `module.path.Class.attribute`; the last segment
 is the attribute name and the prefix is the dotted path to the class
@@ -921,9 +925,9 @@ is the attribute name and the prefix is the dotted path to the class
 
 Each value is a type expression. Usually it is a dotted path to a class
 (the resolved type is its *instance* type), but it may also be a
-`Callable[[ArgType, ...], ReturnType]` — handy for methods that are
-monkey-patched in. `typing.Callable`, `collections.abc.Callable`, and a
-bare `Callable` are all accepted, as is the gradual `Callable[..., R]`.
+`Callable[[ArgType, ...], ReturnType]` — for an attribute that is a
+method. `typing.Callable`, `collections.abc.Callable`, and a bare
+`Callable` are all accepted, as is the gradual `Callable[..., R]`.
 
 When ty resolves `obj.attribute` and `obj` is an instance of the named
 class (or a subclass), or the class object itself, the configured type
@@ -940,7 +944,7 @@ emitted even if the attribute is not declared on the class.
 
     ```toml
     [tool.ty.overrides.analysis]
-    [tool.ty.analysis.monkey-patched-attributes]
+    [tool.ty.analysis.attribute-types]
     "django.http.HttpRequest.user" = "mypkg.User"
     "django.contrib.auth.models.AnonymousUser.has_group" = "typing.Callable[[str], bool]"
     ```
@@ -949,7 +953,7 @@ emitted even if the attribute is not declared on the class.
 
     ```toml
     [overrides.analysis]
-    [analysis.monkey-patched-attributes]
+    [analysis.attribute-types]
     "django.http.HttpRequest.user" = "mypkg.User"
     "django.contrib.auth.models.AnonymousUser.has_group" = "typing.Callable[[str], bool]"
     ```
@@ -961,7 +965,9 @@ emitted even if the attribute is not declared on the class.
 Implicit `name -> Type` mapping that declares the type of unannotated
 names. When set, ty treats `name = value` as if the user had written
 `name: Type = value`. The mapping also applies to unannotated function
-and lambda parameters and to attribute accesses.
+and lambda parameters, and to attribute accesses — except on an object
+whose class comes from outside the project, which owns its own
+attributes; use `attribute-types` to declare one of those.
 
 Each value is a dotted path to a class. A bare name resolves against
 `builtins` (so `n = "int"` is equivalent to `n = "builtins.int"`).

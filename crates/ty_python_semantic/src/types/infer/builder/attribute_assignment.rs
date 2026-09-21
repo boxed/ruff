@@ -3,7 +3,7 @@ use ruff_text_size::Ranged;
 use smallvec::{SmallVec, smallvec};
 
 use super::{ArgumentsIter, MultiInferenceGuard, TypeInferenceBuilder};
-use crate::monkey_patched_attributes::resolve_monkey_patched_attribute;
+use crate::attribute_types::resolve_attribute_type;
 use crate::place::{DefinedPlace, Definedness, Place, PlaceAndQualifiers, TypeOrigin};
 use crate::types::attribute_write::{
     AttributeWriteRequirement, ClassAttributeWriteMember, DescriptorSetterDomain,
@@ -43,12 +43,12 @@ impl<'db> TypeInferenceBuilder<'db, '_> {
     ) -> bool {
         let db = self.db();
 
-        // If a `monkey-patched-attributes` entry applies, validate the value
+        // If an `attribute-types` entry applies, validate the value
         // against the configured type. This bypasses the normal lookup (and
-        // any `missing-attribute` diagnostic) so monkey-patching the
-        // attribute is accepted by ty.
+        // any `missing-attribute` diagnostic), so assigning the attribute is
+        // accepted by ty.
         if let Some(write_ty) =
-            resolve_monkey_patched_attribute(db, self.program_file(), object_ty, attribute)
+            resolve_attribute_type(db, self.program_file(), object_ty, attribute)
         {
             let env = self.program_environment();
             let value_ty = infer_value_ty(self, TypeContext::from(write_ty));

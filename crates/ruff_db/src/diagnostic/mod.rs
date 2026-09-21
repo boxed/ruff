@@ -1009,7 +1009,7 @@ pub enum DiagnosticId {
     /// The project manager could not provide the Python environment or dependency metadata.
     ProjectManager,
 
-    /// A `monkey-patched-attributes` entry references a class or type that
+    /// A `attribute-types` entry references a class or type that
     /// cannot be resolved, so the entry has no effect.
     ///
     /// ## Why is this bad?
@@ -1019,7 +1019,7 @@ pub enum DiagnosticId {
     /// `builtins`. An entry whose class or type path cannot be resolved is
     /// silently ignored, which usually means the attribute still reports
     /// `unresolved-attribute`.
-    InvalidMonkeyPatchedAttribute,
+    InvalidAttributeType,
 
     /// An `include` glob without any patterns.
     ///
@@ -1155,7 +1155,7 @@ impl DiagnosticId {
             DiagnosticId::InvalidGlob => "invalid-glob",
             DiagnosticId::InvalidScriptMetadata => "invalid-script-metadata",
             DiagnosticId::ProjectManager => "project-manager",
-            DiagnosticId::InvalidMonkeyPatchedAttribute => "invalid-monkey-patched-attribute",
+            DiagnosticId::InvalidAttributeType => "invalid-attribute-type",
             DiagnosticId::EmptyInclude => "empty-include",
             DiagnosticId::UnnecessaryOverridesSection => "unnecessary-overrides-section",
             DiagnosticId::UselessOverridesSection => "useless-overrides-section",

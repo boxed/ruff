@@ -145,28 +145,10 @@ f = lambda count: count
 reveal_type(f(5))  # revealed: int
 ```
 
-## Attribute access on a dynamic receiver uses the mapping
+## Attribute access on the project's own class uses the mapping
 
-When the receiver of an attribute access has an unknown/dynamic type, the attribute's type is
-normally `Unknown` too. If the attribute name appears in the mapping, we use the mapped type
-instead.
-
-```toml
-[analysis.names-to-types]
-user = "builtins.str"
-```
-
-```py
-def handle(request):
-    reveal_type(request.user)  # revealed: str
-```
-
-## Attribute access overrides a known attribute type
-
-When the attribute name appears in the mapping, the mapped type overrides whatever the type checker
-would otherwise infer for the attribute. This is useful when a framework's stub declares a broader
-type than what a project actually uses (e.g., Django's `request.user` is typed as
-`AbstractBaseUser | AnonymousUser`, but a project may always use a custom `User` subclass).
+The mapping overrides whatever the type checker resolved for the attribute, so a project can say
+"in this codebase `user` always means our `User`" once.
 
 ```toml
 [analysis.names-to-types]
@@ -178,8 +160,84 @@ class Request:
     user: int
 
 req: Request = Request()
-# The mapping wins over the declared attribute type.
+# The mapping wins over the class's own declaration.
 reveal_type(req.user)  # revealed: bytes
+```
+
+## Attribute access on a dynamic receiver uses the mapping
+
+When the receiver has an unknown/dynamic type, the attribute's type is normally `Unknown` too.
+Nothing is known about the attribute either way, so the project's convention is the best
+information available.
+
+```toml
+[analysis.names-to-types]
+user = "builtins.str"
+```
+
+```py
+def handle(request):
+    reveal_type(request.user)  # revealed: str
+```
+
+## Attribute access on a class from outside the project is not affected
+
+A class the project doesn't own owns its own attributes: `requests.Response.json` is a method, and
+a convention that `json` means `dict` must not turn it into one. Use
+`[tool.ty.analysis.attribute-types]`, which is keyed by `module.path.Class.attribute`,
+to declare an attribute on someone else's class.
+
+```toml
+[environment]
+python = "/.venv"
+
+[analysis.names-to-types]
+json = "builtins.bytes"
+```
+
+`/.venv/<path-to-site-packages>/vendorlib.py`:
+
+```py
+class Response:
+    def json(self) -> int:
+        return 1
+```
+
+`/src/main.py`:
+
+```py
+from vendorlib import Response
+
+def handle(response: Response):
+    # The vendor's own declaration wins.
+    reveal_type(response.json)  # revealed: bound method Response.json() -> int
+```
+
+## The mapping does not invent an attribute a foreign class lacks
+
+```toml
+[environment]
+python = "/.venv"
+
+[analysis.names-to-types]
+user = "builtins.bytes"
+```
+
+`/.venv/<path-to-site-packages>/vendorlib.py`:
+
+```py
+class Request:
+    pass
+```
+
+`/src/main.py`:
+
+```py
+from vendorlib import Request
+
+def handle(request: Request):
+    # error: [unresolved-attribute] "Object of type `Request` has no attribute `user`"
+    reveal_type(request.user)  # revealed: Unknown
 ```
 
 ## Variadic parameters are not affected by the mapping
@@ -200,3 +258,94 @@ def take(*args, **kwargs):
 
 take(1, 2, key="value")
 ```
+
+## Imported names are not affected by the mapping
+
+An import binds a name to whatever the imported module exports; the mapping is not an implicit
+declaration for that binding.
+
+```toml
+[analysis.names-to-types]
+path = "builtins.str"
+```
+
+`mypkg/__init__.py`:
+
+```py
+```
+
+`mypkg/urls.py`:
+
+```py
+def path(route: str) -> int:
+    return 1
+
+def route(r: str) -> int:
+    return 1
+```
+
+```py
+from mypkg.urls import path
+from mypkg.urls import route as path2
+
+reveal_type(path)  # revealed: def path(route: str) -> int
+reveal_type(path("x/"))  # revealed: int
+reveal_type(path2)  # revealed: def route(r: str) -> int
+```
+
+## Function and class definitions are not affected by the mapping
+
+```toml
+[analysis.names-to-types]
+path = "builtins.str"
+handler = "builtins.str"
+```
+
+```py
+def path(route: str) -> int:
+    return 1
+
+class handler:
+    pass
+
+reveal_type(path)  # revealed: def path(route: str) -> int
+reveal_type(handler)  # revealed: <class 'handler'>
+```
+
+## Third-party code is not affected by the mapping
+
+The mapping describes the project's own code, so it must not apply to installed third-party
+packages. Django defines `path = partial(_path, ...)` in `django/urls/conf.py`; a project mapping
+`path` to `str` would otherwise declare *Django's* `path` as `str`, and every
+`from django.urls import path` in the project would import a `str`.
+
+```toml
+[environment]
+python = "/.venv"
+
+[analysis.names-to-types]
+path = "builtins.str"
+count = "builtins.str"
+```
+
+`/.venv/<path-to-site-packages>/vendorlib.py`:
+
+```py
+def make() -> int:
+    return 1
+
+path = make()
+
+def takes(count):
+    return count
+```
+
+`/src/main.py`:
+
+```py
+from vendorlib import path, takes
+
+reveal_type(path)  # revealed: int
+takes(1)
+```
+

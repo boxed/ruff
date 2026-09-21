@@ -9,7 +9,7 @@
 
 use rustc_hash::FxHashMap;
 
-use ty_module_resolver::{ImportingFile, ModuleName, resolve_module};
+use ty_module_resolver::{ImportingFile, ModuleName, file_to_module, resolve_module};
 use ty_python_core::ProgramFile;
 
 use crate::place::{builtins_symbol, imported_symbol};
@@ -59,7 +59,41 @@ pub(crate) fn resolve_implicit_declared_type<'db>(
     // subsequent `resolve_module` / `imported_symbol` calls (which also touch
     // the db).
     let type_path = type_path.to_owned();
+    if !applies_to_file(db, file) {
+        return None;
+    }
     resolve_dotted_type(db, file, &type_path)
+}
+
+/// Whether the mapping applies to the code in `file`.
+///
+/// The mapping is a statement about *the project's own* code, so it only
+/// applies to first-party files. Applying it to installed third-party code or
+/// to the standard library would rewrite types the project doesn't own: with
+/// `path = "builtins.str"` configured, Django's own `path = partial(_path,
+/// ...)` in `django/urls/conf.py` would be declared as `str`, and every
+/// project file doing `from django.urls import path` would see a `str`.
+///
+/// A file that drops in and out of the mapping as it is saved would be worse
+/// than the alternative, so an unsaved buffer keeps it (see
+/// [`file_is_first_party`]).
+fn applies_to_file<'db>(db: &'db dyn Db, file: ProgramFile<'db>) -> bool {
+    file_is_first_party(db, file)
+}
+
+/// Whether `file` belongs to the project rather than to a dependency.
+///
+/// Files that resolve to no module at all (an unsaved editor buffer, a script
+/// outside every search path) count as the project's: they are the user's own
+/// code in every case we know of.
+pub(crate) fn file_is_first_party<'db>(db: &'db dyn Db, file: ProgramFile<'db>) -> bool {
+    if file.file(db).path(db).is_vendored_path() {
+        return false;
+    }
+    match file_to_module(db, file.resolver_file(db)).and_then(|module| module.search_path(db)) {
+        Some(search_path) => search_path.is_first_party(),
+        None => true,
+    }
 }
 
 fn resolve_dotted_type<'db>(

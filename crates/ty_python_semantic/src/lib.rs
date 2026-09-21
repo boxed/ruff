@@ -61,7 +61,7 @@ mod fixes;
 pub mod importer;
 mod lexical_name_path;
 pub mod lint;
-pub mod monkey_patched_attributes;
+pub mod attribute_types;
 pub mod names_to_types;
 pub(crate) mod place;
 pub(crate) mod place_load;
@@ -131,15 +131,16 @@ pub struct AnalysisSettings {
     pub replace_imports_with_any: ModuleGlobSet,
 
     /// Implicit `name -> Type` mapping that applies to unannotated bindings,
-    /// unannotated parameters, and attribute accesses. Configured under
+    /// unannotated parameters, and attribute accesses on the project's own
+    /// objects. Configured under
     /// `[tool.ty.analysis.names-to-types]` in `pyproject.toml` / `ty.toml`.
     pub names_to_types: names_to_types::NamesToTypesMap,
 
-    /// Per-class `attribute -> Type` mapping for attributes that were added to
-    /// a class at runtime (e.g. by monkey patching). Configured under
-    /// `[tool.ty.analysis.monkey-patched-attributes]` in `pyproject.toml` /
+    /// Per-class `attribute -> Type` mapping, for an attribute whose type the
+    /// class's own source or stubs don't give. Configured under
+    /// `[tool.ty.analysis.attribute-types]` in `pyproject.toml` /
     /// `ty.toml`.
-    pub monkey_patched_attributes: monkey_patched_attributes::MonkeyPatchedAttributesMap,
+    pub attribute_types: attribute_types::AttributeTypesMap,
 }
 
 impl Default for AnalysisSettings {
@@ -152,8 +153,8 @@ impl Default for AnalysisSettings {
             allowed_unresolved_imports: ModuleGlobSet::empty(),
             replace_imports_with_any: ModuleGlobSet::empty(),
             names_to_types: names_to_types::NamesToTypesMap::default(),
-            monkey_patched_attributes:
-                monkey_patched_attributes::MonkeyPatchedAttributesMap::default(),
+            attribute_types:
+                attribute_types::AttributeTypesMap::default(),
         }
     }
 }

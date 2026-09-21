@@ -44,8 +44,8 @@ use ty_python_core::program::{
     MisconfigurationStrategy, Program, ProgramSettings, PythonEnvironmentError,
 };
 use ty_python_semantic::lint::{Level, LintRegistry, LintSource, RuleSelection};
-use ty_python_semantic::monkey_patched_attributes::{
-    MonkeyPatchedAttributesMap, config_type_resolves, dotted_path_resolves,
+use ty_python_semantic::attribute_types::{
+    AttributeTypesMap, config_type_resolves, dotted_path_resolves,
 };
 use ty_python_semantic::names_to_types::NamesToTypesMap;
 use ty_python_semantic::{
@@ -1996,7 +1996,9 @@ pub struct AnalysisOptions {
     /// Implicit `name -> Type` mapping that declares the type of unannotated
     /// names. When set, ty treats `name = value` as if the user had written
     /// `name: Type = value`. The mapping also applies to unannotated function
-    /// and lambda parameters and to attribute accesses.
+    /// and lambda parameters, and to attribute accesses — except on an object
+    /// whose class comes from outside the project, which owns its own
+    /// attributes; use `attribute-types` to declare one of those.
     ///
     /// Each value is a dotted path to a class. A bare name resolves against
     /// `builtins` (so `n = "int"` is equivalent to `n = "builtins.int"`).
@@ -2016,9 +2018,10 @@ pub struct AnalysisOptions {
     )]
     pub names_to_types: Option<NamesToTypes>,
 
-    /// Per-class attribute type declarations for attributes that exist at
-    /// runtime but are not visible to the type checker (e.g. attributes
-    /// installed by a framework or by an explicit monkey patch).
+    /// Per-class attribute types, for attributes whose type the class's own
+    /// source or stubs don't give: one a framework installs at runtime, one a
+    /// project configures (Django's `request.user` is whatever
+    /// `AUTH_USER_MODEL` names), or one added by an explicit patch.
     ///
     /// Each key has the form `module.path.Class.attribute`; the last segment
     /// is the attribute name and the prefix is the dotted path to the class
@@ -2026,9 +2029,9 @@ pub struct AnalysisOptions {
     ///
     /// Each value is a type expression. Usually it is a dotted path to a class
     /// (the resolved type is its *instance* type), but it may also be a
-    /// `Callable[[ArgType, ...], ReturnType]` — handy for methods that are
-    /// monkey-patched in. `typing.Callable`, `collections.abc.Callable`, and a
-    /// bare `Callable` are all accepted, as is the gradual `Callable[..., R]`.
+    /// `Callable[[ArgType, ...], ReturnType]` — for an attribute that is a
+    /// method. `typing.Callable`, `collections.abc.Callable`, and a bare
+    /// `Callable` are all accepted, as is the gradual `Callable[..., R]`.
     ///
     /// When ty resolves `obj.attribute` and `obj` is an instance of the named
     /// class (or a subclass), or the class object itself, the configured type
@@ -2039,12 +2042,12 @@ pub struct AnalysisOptions {
         default = r#"{}"#,
         value_type = "dict[str, str]",
         example = r#"
-            [tool.ty.analysis.monkey-patched-attributes]
+            [tool.ty.analysis.attribute-types]
             "django.http.HttpRequest.user" = "mypkg.User"
             "django.contrib.auth.models.AnonymousUser.has_group" = "typing.Callable[[str], bool]"
         "#
     )]
-    pub monkey_patched_attributes: Option<MonkeyPatchedAttributes>,
+    pub attribute_types: Option<AttributeTypes>,
 }
 
 impl AnalysisOptions {
@@ -2085,7 +2088,7 @@ impl AnalysisOptions {
             allowed_unresolved_imports,
             replace_imports_with_any,
             names_to_types,
-            monkey_patched_attributes,
+            attribute_types,
         } = self;
 
         let AnalysisSettings {
@@ -2096,7 +2099,7 @@ impl AnalysisOptions {
             allowed_unresolved_imports: allowed_unresolved_imports_default,
             replace_imports_with_any: replace_imports_with_any_default,
             names_to_types: names_to_types_default,
-            monkey_patched_attributes: monkey_patched_attributes_default,
+            attribute_types: attribute_types_default,
         } = AnalysisSettings::default();
 
         let allowed_unresolved_imports =
@@ -2142,16 +2145,16 @@ impl AnalysisOptions {
             names_to_types_default
         };
 
-        let monkey_patched_attributes =
-            if let Some(monkey_patched_attributes) = monkey_patched_attributes {
-                MonkeyPatchedAttributesMap::from_entries(
-                    monkey_patched_attributes
+        let attribute_types =
+            if let Some(attribute_types) = attribute_types {
+                AttributeTypesMap::from_entries(
+                    attribute_types
                         .inner
                         .iter()
                         .map(|(key, ty)| (key.as_str(), ty.as_str())),
                 )
             } else {
-                monkey_patched_attributes_default
+                attribute_types_default
             };
 
         AnalysisSettings {
@@ -2165,7 +2168,7 @@ impl AnalysisOptions {
             allowed_unresolved_imports,
             replace_imports_with_any,
             names_to_types,
-            monkey_patched_attributes,
+            attribute_types,
         }
     }
 }
@@ -2195,17 +2198,17 @@ impl FromIterator<(RangedValue<String>, RangedValue<String>)> for NamesToTypes {
     }
 }
 
-/// Raw `[tool.ty.analysis.monkey-patched-attributes]` mapping from a TOML
+/// Raw `[tool.ty.analysis.attribute-types]` mapping from a TOML
 /// configuration. Keys are `module.path.Class.attr` strings.
 #[derive(
     Debug, Default, Clone, Eq, PartialEq, Hash, Combine, Serialize, Deserialize, get_size2::GetSize,
 )]
 #[serde(transparent)]
-pub struct MonkeyPatchedAttributes {
+pub struct AttributeTypes {
     inner: OrderMap<RangedValue<String>, RangedValue<String>, BuildHasherDefault<FxHasher>>,
 }
 
-impl FromIterator<(RangedValue<String>, RangedValue<String>)> for MonkeyPatchedAttributes {
+impl FromIterator<(RangedValue<String>, RangedValue<String>)> for AttributeTypes {
     fn from_iter<T: IntoIterator<Item = (RangedValue<String>, RangedValue<String>)>>(
         iter: T,
     ) -> Self {
@@ -2215,7 +2218,7 @@ impl FromIterator<(RangedValue<String>, RangedValue<String>)> for MonkeyPatchedA
     }
 }
 
-/// Validate `monkey-patched-attributes` entries by resolving each entry's class
+/// Validate `attribute-types` entries by resolving each entry's class
 /// path (the key, minus its last segment) and type path (the value). Returns a
 /// warning for every path that cannot be resolved, since such an entry is
 /// silently ignored and the configured attribute keeps reporting
@@ -2224,12 +2227,12 @@ impl FromIterator<(RangedValue<String>, RangedValue<String>)> for MonkeyPatchedA
 /// This must run *after* the [`Program`] is initialized (i.e. at check time):
 /// at config-load time the search paths are not yet set up, so every path would
 /// appear unresolvable.
-pub(crate) fn validate_monkey_patched_attributes<'db>(
+pub(crate) fn validate_attribute_types<'db>(
     db: &'db dyn Db,
     program: Program<'db>,
-    attributes: &MonkeyPatchedAttributes,
+    attributes: &AttributeTypes,
 ) -> Vec<OptionDiagnostic> {
-    const OPTION_NAME: &str = "monkey-patched-attributes";
+    const OPTION_NAME: &str = "attribute-types";
 
     let mut diagnostics = Vec::new();
     for (key, value) in &attributes.inner {
@@ -2242,7 +2245,7 @@ pub(crate) fn validate_monkey_patched_attributes<'db>(
         {
             diagnostics.push(
                 OptionDiagnostic::new(
-                    DiagnosticId::InvalidMonkeyPatchedAttribute,
+                    DiagnosticId::InvalidAttributeType,
                     format!("Class `{class_path}` could not be resolved"),
                     Severity::Warning,
                 )
@@ -2260,7 +2263,7 @@ pub(crate) fn validate_monkey_patched_attributes<'db>(
         if !config_type_resolves(db, program, value) {
             diagnostics.push(
                 OptionDiagnostic::new(
-                    DiagnosticId::InvalidMonkeyPatchedAttribute,
+                    DiagnosticId::InvalidAttributeType,
                     format!("Type `{}` could not be resolved", &**value),
                     Severity::Warning,
                 )
@@ -2766,9 +2769,9 @@ mod schema {
         }
     }
 
-    impl schemars::JsonSchema for super::MonkeyPatchedAttributes {
+    impl schemars::JsonSchema for super::AttributeTypes {
         fn schema_name() -> std::borrow::Cow<'static, str> {
-            std::borrow::Cow::Borrowed("MonkeyPatchedAttributes")
+            std::borrow::Cow::Borrowed("AttributeTypes")
         }
 
         fn json_schema(generator: &mut schemars::SchemaGenerator) -> schemars::Schema {

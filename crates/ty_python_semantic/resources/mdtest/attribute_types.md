@@ -1,8 +1,9 @@
-# Monkey-patched attributes
+# Attribute types
 
-The `[tool.ty.analysis.monkey-patched-attributes]` table declares the type of attributes that exist
-on a class at runtime but are not visible to static analysis (e.g. attributes installed by a
-framework or added via an explicit monkey patch). Each key has the form
+The `[tool.ty.analysis.attribute-types]` table declares the type of an attribute that the class's
+own source or stubs don't give: one a framework installs at runtime, one the project configures
+(Django's `request.user` is whatever `AUTH_USER_MODEL` names), or one added by an explicit patch.
+Each key has the form
 `module.path.Class.attribute`; the last segment is the attribute name and the prefix is the dotted
 path to the class. The value is a type expression: usually a dotted path to a class (the resolved
 type is its *instance* type), but it may also be a `Callable[[...], ...]` — see
@@ -11,7 +12,7 @@ type is its *instance* type), but it may also be a `Callable[[...], ...]` — se
 ## Adds an attribute that does not exist on the class
 
 ```toml
-[analysis.monkey-patched-attributes]
+[analysis.attribute-types]
 "mypkg.Foo.patched" = "builtins.int"
 ```
 
@@ -32,7 +33,7 @@ reveal_type(foo.patched)  # revealed: int
 ## Overrides an attribute that exists on the class
 
 ```toml
-[analysis.monkey-patched-attributes]
+[analysis.attribute-types]
 "mypkg.Request.user" = "mypkg.User"
 ```
 
@@ -43,7 +44,7 @@ class User:
     pass
 
 class Request:
-    user: int  # Overridden by the monkey-patched-attributes entry below
+    user: int  # Overridden by the attribute-types entry below
 ```
 
 ```py
@@ -56,7 +57,7 @@ reveal_type(req.user)  # revealed: User
 ## Subclasses inherit the configured type
 
 ```toml
-[analysis.monkey-patched-attributes]
+[analysis.attribute-types]
 "mypkg.Base.extra" = "builtins.str"
 ```
 
@@ -80,7 +81,7 @@ reveal_type(c.extra)  # revealed: str
 ## Bare class name resolves against `builtins`
 
 ```toml
-[analysis.monkey-patched-attributes]
+[analysis.attribute-types]
 "int.is_super_cool" = "builtins.bool"
 ```
 
@@ -92,7 +93,7 @@ reveal_type(n.is_super_cool)  # revealed: bool
 ## Does not apply to unrelated classes
 
 ```toml
-[analysis.monkey-patched-attributes]
+[analysis.attribute-types]
 "mypkg.Foo.patched" = "builtins.int"
 ```
 
@@ -117,7 +118,7 @@ reveal_type(b.patched)  # revealed: Unknown
 ## Multiple entries are independent
 
 ```toml
-[analysis.monkey-patched-attributes]
+[analysis.attribute-types]
 "mypkg.Foo.x" = "builtins.int"
 "mypkg.Bar.x" = "builtins.str"
 "mypkg.Foo.y" = "builtins.bytes"
@@ -147,7 +148,7 @@ reveal_type(bar.x)  # revealed: str
 ## Bare type name on the right-hand side resolves against `builtins`
 
 ```toml
-[analysis.monkey-patched-attributes]
+[analysis.attribute-types]
 "mypkg.Foo.count" = "int"
 ```
 
@@ -167,12 +168,12 @@ reveal_type(foo.count)  # revealed: int
 
 ## Assignment to a configured attribute is accepted
 
-The monkey-patched-attributes entry also applies to writes — `obj.attr = value` is accepted as long
+The attribute-types entry also applies to writes — `obj.attr = value` is accepted as long
 as `value` is assignable to the configured type. No `unresolved-attribute` diagnostic is emitted
 even when the class does not declare the attribute.
 
 ```toml
-[analysis.monkey-patched-attributes]
+[analysis.attribute-types]
 "mypkg.Request.is_internal_host" = "builtins.bool"
 ```
 
@@ -194,7 +195,7 @@ reveal_type(req.is_internal_host)  # revealed: bool
 ## Assignment of an incompatible value is reported
 
 ```toml
-[analysis.monkey-patched-attributes]
+[analysis.attribute-types]
 "mypkg.Request.is_internal_host" = "builtins.bool"
 ```
 
@@ -214,12 +215,12 @@ req.is_internal_host = "not a bool"  # error: [invalid-assignment]
 
 ## Applies to the class object itself, not just instances
 
-The mapping also matches when the receiver is the class object (`type[Class]`), so a monkey patch
+The mapping also matches when the receiver is the class object (`type[Class]`), so an attribute set
 written directly on the class — the common way to actually install one at runtime — is accepted both
 for reads and for writes.
 
 ```toml
-[analysis.monkey-patched-attributes]
+[analysis.attribute-types]
 "mypkg.AnonymousUser.is_work_leader" = "builtins.bool"
 ```
 
@@ -246,7 +247,7 @@ reveal_type(AnonymousUser().is_work_leader)  # revealed: bool
 ## Subclass objects inherit the configured type
 
 ```toml
-[analysis.monkey-patched-attributes]
+[analysis.attribute-types]
 "mypkg.Base.extra" = "builtins.str"
 ```
 
@@ -269,12 +270,12 @@ reveal_type(Child.extra)  # revealed: str
 ## The value may be a `Callable` type expression
 
 Besides a dotted path to a class, the value may be a type expression. The common case is a
-`Callable[[args], return]` (useful for methods that are monkey-patched in), spelled as
+`Callable[[args], return]` (useful for an attribute that is a method), spelled as
 `typing.Callable`, `collections.abc.Callable`, or a bare `Callable`. Argument and return types are
 themselves resolved recursively.
 
 ```toml
-[analysis.monkey-patched-attributes]
+[analysis.attribute-types]
 "mypkg.AnonymousUser.has_group" = "typing.Callable[[str], bool]"
 "mypkg.AnonymousUser.is_leader" = "Callable[[], bool]"
 "mypkg.AnonymousUser.describe" = "Callable[..., str]"
@@ -309,7 +310,7 @@ accepted as long as the value's method-bound form (with `self` stripped) matches
 instance-side signature.
 
 ```toml
-[analysis.monkey-patched-attributes]
+[analysis.attribute-types]
 "mypkg.AnonymousUser.is_team_lead" = "Callable[[], bool]"
 "mypkg.AnonymousUser.has_group" = "Callable[[str], bool]"
 ```
@@ -340,7 +341,7 @@ reveal_type(AnonymousUser().has_group("admin"))  # revealed: bool
 ## `None` in a type expression denotes `NoneType`
 
 ```toml
-[analysis.monkey-patched-attributes]
+[analysis.attribute-types]
 "mypkg.Foo.callback" = "Callable[[int], None]"
 ```
 

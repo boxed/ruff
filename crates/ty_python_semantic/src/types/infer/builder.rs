@@ -35,8 +35,8 @@ use super::{
     infer_definition_types, infer_expression_types, infer_unpack_types,
 };
 use crate::diagnostic::format_enumeration;
-use crate::monkey_patched_attributes::resolve_monkey_patched_attribute;
-use crate::names_to_types::resolve_implicit_declared_type;
+use crate::attribute_types::resolve_attribute_type;
+use crate::names_to_types::{file_is_first_party, resolve_implicit_declared_type};
 use crate::place::{
     DefinedPlace, Definedness, LookupError, Place, PlaceAndQualifiers, TypeOrigin,
     loop_header_reachability, module_type_implicit_global_declaration,
@@ -11874,15 +11874,15 @@ impl<'db, 'ast> TypeInferenceBuilder<'db, 'ast> {
             value_type = Type::TypeVar(bound_typevar);
         }
 
-        // If a `monkey-patched-attributes` entry applies to this receiver and
+        // If a `attribute-types` entry applies to this receiver and
         // attribute, return its configured type immediately. This bypasses the
         // normal lookup (and any `unresolved-attribute` diagnostic) since the
         // user has explicitly declared that the attribute exists at runtime.
-        if let Some(monkey_patched_ty) =
-            resolve_monkey_patched_attribute(db, self.program_file(), value_type, attr.id.as_str())
+        if let Some(attribute_ty) =
+            resolve_attribute_type(db, self.program_file(), value_type, attr.id.as_str())
         {
             return Ok(TypeAndQualifiers::new(
-                monkey_patched_ty,
+                attribute_ty,
                 TypeOrigin::Declared,
                 TypeQualifiers::empty(),
             ));
@@ -12234,11 +12234,17 @@ impl<'db, 'ast> TypeInferenceBuilder<'db, 'ast> {
 
         // If the attribute name appears in the project's `names-to-types`
         // mapping, the user has declared "this name is always this type" — so
-        // we override whatever the type checker resolved. This applies even
-        // when the receiver is a known type whose attribute has a different
-        // type (e.g. Django's `request.user: AbstractBaseUser | AnonymousUser`
-        // can be overridden with `user = "mypkg.User"`).
-        if let Some(implicit_ty) = resolve_implicit_declared_type(db, self.program_file(), attr.id.as_str())
+        // we override whatever the type checker resolved.
+        //
+        // Not, however, when the receiver is an object of a class from outside
+        // the project: that class owns its attributes. `requests.Response.json`
+        // is a method, and a convention that `json` means `dict` must not turn
+        // it into one. To declare an attribute on someone else's class — the
+        // `user` Django's middleware puts on `HttpRequest`, say — name that
+        // class with `[tool.ty.analysis.attribute-types]`.
+        if names_to_types_applies_to_receiver(db, env, value_type, 0)
+            && let Some(implicit_ty) =
+                resolve_implicit_declared_type(db, self.program_file(), attr.id.as_str())
         {
             return Ok(TypeAndQualifiers::new(
                 implicit_ty,
@@ -14436,4 +14442,51 @@ impl<'db, 'ast> AddBinding<'db, 'ast> {
 enum BoundOrConstraintsNodes<'ast> {
     Bound(&'ast ast::Expr),
     Constraints(&'ast [ast::Expr]),
+}
+
+/// Whether the `names-to-types` mapping may speak for the receiver of an
+/// attribute access.
+///
+/// The mapping declares the project's own vocabulary, so it applies to the
+/// project's own objects — and to objects nothing is known about, where the
+/// convention is the only information there is. Only a class we can positively
+/// place outside the project vetoes it, so an unresolvable receiver keeps the
+/// mapping in force.
+fn names_to_types_applies_to_receiver<'db>(
+    db: &'db dyn Db,
+    env: &ProgramEnvironment<'db>,
+    receiver: Type<'db>,
+    depth: usize,
+) -> bool {
+    // Unions nest a few levels deep at most in practice; the bound keeps a
+    // pathological type from making attribute inference quadratic.
+    if depth > 4 {
+        return true;
+    }
+    match receiver {
+        Type::Union(union) => union
+            .elements(db)
+            .iter()
+            .all(|element| names_to_types_applies_to_receiver(db, env, *element, depth + 1)),
+        Type::Intersection(intersection) => intersection
+            .positive(db)
+            .iter()
+            .all(|element| names_to_types_applies_to_receiver(db, env, *element, depth + 1)),
+        Type::NominalInstance(instance) => {
+            class_is_first_party(db, instance.class(db, env).class_literal(db))
+        }
+        Type::ClassLiteral(class) => class_is_first_party(db, class),
+        Type::SubclassOf(subclass) => match subclass.subclass_of().into_class(db, env) {
+            Some(class) => class_is_first_party(db, class.class_literal(db)),
+            None => true,
+        },
+        _ => match receiver.literal_fallback_instance(db, env) {
+            Some(fallback) => names_to_types_applies_to_receiver(db, env, fallback, depth + 1),
+            None => true,
+        },
+    }
+}
+
+fn class_is_first_party<'db>(db: &'db dyn Db, class: ClassLiteral<'db>) -> bool {
+    file_is_first_party(db, class.program_file(db))
 }

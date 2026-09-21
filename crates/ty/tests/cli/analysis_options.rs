@@ -235,16 +235,16 @@ fn overrides_report_each_invalid_module_glob_once() -> anyhow::Result<()> {
     Ok(())
 }
 
-/// A `monkey-patched-attributes` entry whose class path is a bare name (which
+/// A `attribute-types` entry whose class path is a bare name (which
 /// only resolves against `builtins`) or whose type path can't be resolved warns
 /// that the entry is being ignored, pointing at the offending config value.
 #[test]
-fn monkey_patched_attributes_unresolvable_paths_warn() -> anyhow::Result<()> {
+fn attribute_types_unresolvable_paths_warn() -> anyhow::Result<()> {
     let case = CliTest::with_files([
         (
             "ty.toml",
             r#"
-            [analysis.monkey-patched-attributes]
+            [analysis.attribute-types]
             "AnonymousUser.has_group" = "builtins.bool"
             "app.AnonymousUser.is_ok" = "app.NoSuchType"
             "app.AnonymousUser.fine" = "builtins.bool"
@@ -255,17 +255,17 @@ fn monkey_patched_attributes_unresolvable_paths_warn() -> anyhow::Result<()> {
     ])?;
 
     assert_cmd_snapshot!(case.command(), @r#"
-    success: true
-    exit_code: 0
+    success: false
+    exit_code: 1
     ----- stdout -----
-    warning[invalid-monkey-patched-attribute]: Invalid class path
+    warning[invalid-attribute-type]: Invalid class path
      --> ty.toml:3:1
       |
     3 | "AnonymousUser.has_group" = "builtins.bool"
       | ^^^^^^^^^^^^^^^^^^^^^^^^^ use a fully-qualified path like `package.module.Class.attribute`; only a bare name resolves against `builtins`
       |
 
-    warning[invalid-monkey-patched-attribute]: Invalid type path
+    warning[invalid-attribute-type]: Invalid type path
      --> ty.toml:4:29
       |
     4 | "app.AnonymousUser.is_ok" = "app.NoSuchType"

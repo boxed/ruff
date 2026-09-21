@@ -19,7 +19,7 @@ use ty_python_core::program::ProgramSettings;
 use ty_python_core::{Db as _, ProgramFile, TestProgramDb};
 use ty_python_semantic::dependency::DependencyMetadata;
 use ty_python_semantic::lint::{LintRegistry, LintRegistryBuilder, LintStatus, RuleSelection};
-use ty_python_semantic::monkey_patched_attributes::MonkeyPatchedAttributesMap;
+use ty_python_semantic::attribute_types::AttributeTypesMap;
 use ty_python_semantic::names_to_types::NamesToTypesMap;
 use ty_python_semantic::{
     AnalysisSettings, Db as SemanticDb, PythonVersionWithSource, check_file_unwrap, declare_lint,
@@ -309,7 +309,7 @@ fn mdtest_analysis_settings(options: Option<&Analysis>) -> AnalysisSettings {
         allowed_unresolved_imports: allowed_unresolved_imports_default,
         replace_imports_with_any: replace_imports_with_any_default,
         names_to_types: names_to_types_default,
-        monkey_patched_attributes: monkey_patched_attributes_default,
+        attribute_types: attribute_types_default,
     } = AnalysisSettings::default();
 
     let allowed_unresolved_imports =
@@ -348,15 +348,15 @@ fn mdtest_analysis_settings(options: Option<&Analysis>) -> AnalysisSettings {
         names_to_types_default
     };
 
-    let monkey_patched_attributes =
-        if let Some(monkey_patched_attributes) = options.monkey_patched_attributes.as_ref() {
-            MonkeyPatchedAttributesMap::from_entries(
-                monkey_patched_attributes
+    let attribute_types =
+        if let Some(attribute_types) = options.attribute_types.as_ref() {
+            AttributeTypesMap::from_entries(
+                attribute_types
                     .iter()
                     .map(|(key, ty)| (key.as_str(), ty.as_str())),
             )
         } else {
-            monkey_patched_attributes_default
+            attribute_types_default
         };
 
     AnalysisSettings {
@@ -375,7 +375,7 @@ fn mdtest_analysis_settings(options: Option<&Analysis>) -> AnalysisSettings {
         allowed_unresolved_imports,
         replace_imports_with_any,
         names_to_types,
-        monkey_patched_attributes,
+        attribute_types,
     }
 }
 

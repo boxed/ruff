@@ -1,9 +1,11 @@
-//! Support for the `monkey-patched-attributes` analysis option: a per-class
-//! mapping that declares the type of attributes that were added to a class at
-//! runtime (e.g. by a third-party framework or a project-level monkey patch).
+//! Support for the `attribute-types` analysis option: a per-class mapping
+//! that declares the type of an attribute the class's own source or stubs
+//! don't give — one a framework installs at runtime, one the project
+//! configures (Django's `request.user` is whatever `AUTH_USER_MODEL` names),
+//! or one added by an explicit patch.
 //!
 //! Configured in `pyproject.toml` (or `ty.toml`) under
-//! `[tool.ty.analysis.monkey-patched-attributes]`, as a table whose keys are
+//! `[tool.ty.analysis.attribute-types]`, as a table whose keys are
 //! dotted paths of the form `module.Class.attr` and whose values are type
 //! expressions for the attribute — a dotted path to a class (its instance
 //! type is used) or a `Callable[[...], ...]`. The mapping is attached to
@@ -23,16 +25,16 @@ use crate::place::{builtins_symbol, imported_symbol};
 use crate::types::{Parameter, Parameters, Signature, Type};
 use crate::{Db, ProgramEnvironment};
 
-/// A parsed `monkey-patched-attributes` mapping, indexed by attribute name for
+/// A parsed `attribute-types` mapping, indexed by attribute name for
 /// O(1) lookup. The per-attribute list preserves the configuration order from
 /// TOML so the first matching class wins deterministically.
 #[derive(Debug, Default, Clone, PartialEq, Eq, get_size2::GetSize)]
-pub struct MonkeyPatchedAttributesMap {
-    by_attr: FxHashMap<String, Vec<MonkeyPatchEntry>>,
+pub struct AttributeTypesMap {
+    by_attr: FxHashMap<String, Vec<AttributeTypeEntry>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, get_size2::GetSize)]
-struct MonkeyPatchEntry {
+struct AttributeTypeEntry {
     /// Dotted path to the class on which the attribute lives (e.g.
     /// `django.http.HttpRequest` or, for builtins, `int`).
     class_path: String,
@@ -40,7 +42,7 @@ struct MonkeyPatchEntry {
     type_path: String,
 }
 
-impl MonkeyPatchedAttributesMap {
+impl AttributeTypesMap {
     /// Build a map from an iterator of `(dotted_key, type_path)` pairs. Each
     /// dotted key has the form `module.Class.attr`; the last segment becomes
     /// the attribute name and the prefix becomes the class path. Entries with
@@ -52,7 +54,7 @@ impl MonkeyPatchedAttributesMap {
         K: AsRef<str>,
         V: Into<String>,
     {
-        let mut by_attr: FxHashMap<String, Vec<MonkeyPatchEntry>> = FxHashMap::default();
+        let mut by_attr: FxHashMap<String, Vec<AttributeTypeEntry>> = FxHashMap::default();
         for (key, type_path) in iter {
             let key = key.as_ref();
             let Some((class_path, attr_name)) = key.rsplit_once('.') else {
@@ -64,7 +66,7 @@ impl MonkeyPatchedAttributesMap {
             by_attr
                 .entry(attr_name.to_owned())
                 .or_default()
-                .push(MonkeyPatchEntry {
+                .push(AttributeTypeEntry {
                     class_path: class_path.to_owned(),
                     type_path: type_path.into(),
                 });
@@ -77,11 +79,11 @@ impl MonkeyPatchedAttributesMap {
     }
 }
 
-/// If a `monkey-patched-attributes` entry applies to `receiver` for the given
+/// If a `attribute-types` entry applies to `receiver` for the given
 /// `attr_name`, resolve it to the configured `Type`. Returns `None` if no
 /// entry matches (either no class match, or the configured type path cannot
 /// be resolved).
-pub(crate) fn resolve_monkey_patched_attribute<'db>(
+pub(crate) fn resolve_attribute_type<'db>(
     db: &'db dyn Db,
     file: ProgramFile<'db>,
     receiver: Type<'db>,
@@ -92,7 +94,7 @@ pub(crate) fn resolve_monkey_patched_attribute<'db>(
     let candidates: Vec<(String, String)> = {
         let entries = db
             .analysis_settings(file.file(db))
-            .monkey_patched_attributes
+            .attribute_types
             .by_attr
             .get(attr_name)?;
         entries
@@ -108,7 +110,7 @@ pub(crate) fn resolve_monkey_patched_attribute<'db>(
         };
         // Match when the receiver is an instance of the configured class (or a
         // subclass) *or* when it is the class object itself (`type[Class]`), so
-        // that a monkey patch written directly on the class — e.g.
+        // that an attribute set directly on the class — e.g.
         // `AnonymousUser.is_work_leader = lambda self: False` — is also accepted.
         let env = ProgramEnvironment::from_file(file);
         let class_object = class_instance.to_meta_type(db, &env);
@@ -143,7 +145,7 @@ impl<'db> Modules<'db> {
 }
 
 /// Resolve a config entry's *type path* (the value of a
-/// `monkey-patched-attributes` entry) to a [`Type`]. The value is parsed as a
+/// `attribute-types` entry) to a [`Type`]. The value is parsed as a
 /// type expression, so besides a plain dotted path it may be a
 /// `Callable[[ArgType, ...], ReturnType]` (or `Callable[..., ReturnType]`),
 /// with `typing.Callable` / `collections.abc.Callable` spellings accepted.
@@ -272,7 +274,7 @@ fn resolve_dotted_instance<'db>(
     class_type.to_instance_approximation(db, &env)
 }
 
-/// Whether a dotted *class path* (the key prefix of a `monkey-patched-attributes`
+/// Whether a dotted *class path* (the key prefix of a `attribute-types`
 /// entry) resolves, without a file-specific "desperate" fallback. Used to
 /// validate config entries up front.
 pub fn dotted_path_resolves<'db>(db: &'db dyn Db, program: Program<'db>, dotted: &str) -> bool {
