@@ -68,8 +68,14 @@ impl BackgroundDocumentRequestHandler for DocumentSymbolRequestHandler {
             // Return flattened symbols as SymbolInformation
             let lsp_symbols = symbols
                 .iter()
-                .filter_map(|(_, symbol)| {
-                    convert_to_lsp_symbol_information(db, file, symbol, snapshot.encoding())
+                .filter_map(|(id, symbol)| {
+                    convert_to_lsp_symbol_information(
+                        db,
+                        file,
+                        symbol,
+                        symbols.container_name(id),
+                        snapshot.encoding(),
+                    )
                 })
                 .collect();
 

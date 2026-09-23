@@ -149,6 +149,27 @@ impl FlatSymbols {
             .map(|(id, symbol)| (id, symbol.into()))
     }
 
+    /// Returns the dotted names of the symbols enclosing the given
+    /// symbol, outermost first (e.g. `Outer.Inner` for a method of a
+    /// nested class).
+    ///
+    /// Returns `None` for a top-level symbol, or when the given ID does
+    /// not reference a symbol in this collection.
+    pub fn container_name(&self, id: SymbolId) -> Option<String> {
+        let mut names = vec![];
+        let mut parent = self.symbols.get(id)?.parent;
+        while let Some(parent_id) = parent {
+            let tree = &self.symbols[parent_id];
+            names.push(tree.name.as_str());
+            parent = tree.parent;
+        }
+        if names.is_empty() {
+            return None;
+        }
+        names.reverse();
+        Some(names.join("."))
+    }
+
     /// Returns a sequence of symbols that matches the given query.
     pub(crate) fn search(
         &self,

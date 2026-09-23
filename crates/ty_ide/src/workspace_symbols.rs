@@ -29,10 +29,12 @@ pub fn workspace_symbols(db: &dyn Db, query: &str) -> Vec<WorkspaceSymbolInfo> {
             );
             let _entered = symbols_for_file_span.entered();
 
-            symbols_for_file(db, db.program_file(file))
+            let symbols = symbols_for_file(db, db.program_file(file));
+            symbols
                 .search(&query)
-                .map(|(_, symbol)| WorkspaceSymbolInfo {
+                .map(|(id, symbol)| WorkspaceSymbolInfo {
                     symbol: symbol.to_owned(),
+                    container_name: symbols.container_name(id),
                     file,
                 })
                 .collect::<Vec<_>>()
@@ -46,6 +48,9 @@ pub fn workspace_symbols(db: &dyn Db, query: &str) -> Vec<WorkspaceSymbolInfo> {
 pub struct WorkspaceSymbolInfo {
     /// The symbol information
     pub symbol: SymbolInfo<'static>,
+    /// The dotted names of the symbols enclosing this one (e.g. the
+    /// class a method is defined in), or `None` for a top-level symbol.
+    pub container_name: Option<String>,
     /// The file containing the symbol
     pub file: File,
 }
@@ -135,8 +140,44 @@ class Test:
           |
         3 |     def from_path(): ...
           |         ^^^^^^^^^
-        info: Method from_path
+        info: Method from_path in Test
         ");
+    }
+
+    #[test]
+    fn container_name_disambiguates_members() {
+        let test = CursorTest::builder()
+            .source(
+                "table.py",
+                "
+class Column:
+    @classmethod
+    def related(cls): ...
+",
+            )
+            .source(
+                "query.py",
+                "
+class Filter:
+    class Inner:
+        def related(self): ...
+<CURSOR>",
+            )
+            .build();
+
+        let mut symbols: Vec<_> = workspace_symbols(&test.db, "related")
+            .into_iter()
+            .map(|info| (info.symbol.name.into_owned(), info.container_name))
+            .collect();
+        symbols.sort();
+
+        assert_eq!(
+            symbols,
+            vec![
+                ("related".to_string(), Some("Column".to_string())),
+                ("related".to_string(), Some("Filter.Inner".to_string())),
+            ]
+        );
     }
 
     #[test]
@@ -158,7 +199,7 @@ class Test:
           |
         4 |     def from_path(): ...
           |         ^^^^^^^^^
-        info: Method from_path
+        info: Method from_path in Test
         ");
     }
 
@@ -215,7 +256,11 @@ foo = 1
         fn into_diagnostic(self) -> Diagnostic {
             let symbol_kind_str = self.symbol_info.symbol.kind.to_string();
 
-            let info_text = format!("{} {}", symbol_kind_str, self.symbol_info.symbol.name);
+            let mut info_text = format!("{} {}", symbol_kind_str, self.symbol_info.symbol.name);
+            if let Some(container_name) = &self.symbol_info.container_name {
+                info_text.push_str(" in ");
+                info_text.push_str(container_name);
+            }
 
             let sub = SubDiagnostic::new(SubDiagnosticSeverity::Info, info_text);
 

@@ -33,6 +33,7 @@ pub(crate) fn convert_to_lsp_symbol_information(
     db: &dyn Db,
     file: ruff_db::files::File,
     symbol: SymbolInfo<'_>,
+    container_name: Option<String>,
     encoding: PositionEncoding,
 ) -> Option<SymbolInformation> {
     let symbol_kind = convert_symbol_kind(symbol.kind);
@@ -45,7 +46,7 @@ pub(crate) fn convert_to_lsp_symbol_information(
             name: symbol.name.into_owned(),
             kind: symbol_kind,
             tags: None,
-            container_name: None,
+            container_name,
         },
         #[allow(deprecated)]
         deprecated: None,
