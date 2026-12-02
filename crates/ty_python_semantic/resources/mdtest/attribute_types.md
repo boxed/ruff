@@ -3,10 +3,9 @@
 The `[tool.ty.analysis.attribute-types]` table declares the type of an attribute that the class's
 own source or stubs don't give: one a framework installs at runtime, one the project configures
 (Django's `request.user` is whatever `AUTH_USER_MODEL` names), or one added by an explicit patch.
-Each key has the form
-`module.path.Class.attribute`; the last segment is the attribute name and the prefix is the dotted
-path to the class. The value is a type expression: usually a dotted path to a class (the resolved
-type is its *instance* type), but it may also be a `Callable[[...], ...]` — see
+Each key has the form `module.path.Class.attribute`; the last segment is the attribute name and the
+prefix is the dotted path to the class. The value is a type expression: usually a dotted path to a
+class (the resolved type is its *instance* type), but it may also be a `Callable[[...], ...]` — see
 [below](#the-value-may-be-a-callable-type-expression).
 
 ## Adds an attribute that does not exist on the class
@@ -111,7 +110,7 @@ class Bar:
 from mypkg import Bar
 
 b = Bar()
-# error: [unresolved-attribute]
+# error: [missing-attribute]
 reveal_type(b.patched)  # revealed: Unknown
 ```
 
@@ -168,9 +167,9 @@ reveal_type(foo.count)  # revealed: int
 
 ## Assignment to a configured attribute is accepted
 
-The attribute-types entry also applies to writes — `obj.attr = value` is accepted as long
-as `value` is assignable to the configured type. No `unresolved-attribute` diagnostic is emitted
-even when the class does not declare the attribute.
+The attribute-types entry also applies to writes — `obj.attr = value` is accepted as long as `value`
+is assignable to the configured type. No `missing-attribute` diagnostic is emitted even when the
+class does not declare the attribute.
 
 ```toml
 [analysis.attribute-types]
@@ -234,7 +233,7 @@ class AnonymousUser:
 ```py
 from mypkg import AnonymousUser
 
-# Write on the class object is accepted (no `unresolved-attribute`)...
+# Write on the class object is accepted (no `missing-attribute`)...
 AnonymousUser.is_work_leader = True
 # ...and an incompatible value is still reported.
 AnonymousUser.is_work_leader = "nope"  # error: [invalid-assignment]
@@ -270,9 +269,9 @@ reveal_type(Child.extra)  # revealed: str
 ## The value may be a `Callable` type expression
 
 Besides a dotted path to a class, the value may be a type expression. The common case is a
-`Callable[[args], return]` (useful for an attribute that is a method), spelled as
-`typing.Callable`, `collections.abc.Callable`, or a bare `Callable`. Argument and return types are
-themselves resolved recursively.
+`Callable[[args], return]` (useful for an attribute that is a method), spelled as `typing.Callable`,
+`collections.abc.Callable`, or a bare `Callable`. Argument and return types are themselves resolved
+recursively.
 
 ```toml
 [analysis.attribute-types]

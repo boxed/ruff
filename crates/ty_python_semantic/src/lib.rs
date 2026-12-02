@@ -54,6 +54,7 @@ pub use types::{
     pytest_global_plugin_files, pytest_registered_plugin_files, pytest_tests_in_file,
 };
 
+pub mod attribute_types;
 mod db;
 pub mod dependency;
 mod dunder_all;
@@ -61,7 +62,6 @@ mod fixes;
 pub mod importer;
 mod lexical_name_path;
 pub mod lint;
-pub mod attribute_types;
 pub mod names_to_types;
 pub(crate) mod place;
 pub(crate) mod place_load;
@@ -153,8 +153,7 @@ impl Default for AnalysisSettings {
             allowed_unresolved_imports: ModuleGlobSet::empty(),
             replace_imports_with_any: ModuleGlobSet::empty(),
             names_to_types: names_to_types::NamesToTypesMap::default(),
-            attribute_types:
-                attribute_types::AttributeTypesMap::default(),
+            attribute_types: attribute_types::AttributeTypesMap::default(),
         }
     }
 }

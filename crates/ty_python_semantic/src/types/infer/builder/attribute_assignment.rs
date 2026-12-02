@@ -51,7 +51,18 @@ impl<'db> TypeInferenceBuilder<'db, '_> {
             resolve_attribute_type(db, self.program_file(), object_ty, attribute)
         {
             let env = self.program_environment();
-            let value_ty = infer_value_ty(self, TypeContext::from(write_ty));
+            // On the class object, the configured type describes the attribute
+            // as seen from an instance — for a method, with `self` already
+            // bound — so it isn't the type of the value being assigned and
+            // can't serve as its type context. Inferring `lambda self, group:
+            // False` against `(str, /) -> bool` would type `self` as `str`.
+            let assigns_to_class = object_ty.to_class_type(db).is_some();
+            let type_context = if assigns_to_class {
+                TypeContext::default()
+            } else {
+                TypeContext::from(write_ty)
+            };
+            let value_ty = infer_value_ty(self, type_context);
             if value_ty.is_assignable_to(db, env, write_ty) {
                 return true;
             }
@@ -61,7 +72,7 @@ impl<'db> TypeInferenceBuilder<'db, '_> {
             // `self` stripped) matches the configured instance-side type — e.g.
             // `AnonymousUser.is_team_lead = lambda self: False` against a
             // configured `() -> bool`.
-            if object_ty.to_class_type(db).is_some()
+            if assigns_to_class
                 && let Type::Callable(callable) = value_ty
                 && let Some(receiver) = object_ty.to_instance_approximation(db, env)
                 && Type::Callable(callable.bind_self(db, env, receiver, receiver))

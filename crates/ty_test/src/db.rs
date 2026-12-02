@@ -17,9 +17,9 @@ use tempfile::TempDir;
 use ty_module_resolver::ModuleGlobSetBuilder;
 use ty_python_core::program::ProgramSettings;
 use ty_python_core::{Db as _, ProgramFile, TestProgramDb};
+use ty_python_semantic::attribute_types::AttributeTypesMap;
 use ty_python_semantic::dependency::DependencyMetadata;
 use ty_python_semantic::lint::{LintRegistry, LintRegistryBuilder, LintStatus, RuleSelection};
-use ty_python_semantic::attribute_types::AttributeTypesMap;
 use ty_python_semantic::names_to_types::NamesToTypesMap;
 use ty_python_semantic::{
     AnalysisSettings, Db as SemanticDb, PythonVersionWithSource, check_file_unwrap, declare_lint,
@@ -228,7 +228,7 @@ fn file_settings(db: &dyn SemanticDb, file: File) -> FileSettings {
 
     FileSettings::File {
         rules: MdtestRuleSelection(mdtest_rule_selection(options.rules.as_ref(), None)),
-        analysis: mdtest_analysis_settings(options.analysis.as_ref()),
+        analysis: Box::new(mdtest_analysis_settings(options.analysis.as_ref())),
         dependency_metadata: options.dependency_metadata.map(|fixture| fixture.metadata),
     }
 }
@@ -240,7 +240,7 @@ enum FileSettings {
     InheritProjectConfig,
     File {
         rules: MdtestRuleSelection,
-        analysis: AnalysisSettings,
+        analysis: Box<AnalysisSettings>,
         dependency_metadata: Option<DependencyMetadata>,
     },
 }
@@ -348,16 +348,15 @@ fn mdtest_analysis_settings(options: Option<&Analysis>) -> AnalysisSettings {
         names_to_types_default
     };
 
-    let attribute_types =
-        if let Some(attribute_types) = options.attribute_types.as_ref() {
-            AttributeTypesMap::from_entries(
-                attribute_types
-                    .iter()
-                    .map(|(key, ty)| (key.as_str(), ty.as_str())),
-            )
-        } else {
-            attribute_types_default
-        };
+    let attribute_types = if let Some(attribute_types) = options.attribute_types.as_ref() {
+        AttributeTypesMap::from_entries(
+            attribute_types
+                .iter()
+                .map(|(key, ty)| (key.as_str(), ty.as_str())),
+        )
+    } else {
+        attribute_types_default
+    };
 
     AnalysisSettings {
         return_type_inference: options

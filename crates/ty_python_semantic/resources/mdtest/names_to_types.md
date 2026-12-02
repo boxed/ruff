@@ -102,8 +102,8 @@ n = "oops"  # error: [invalid-assignment]
 ## Unannotated parameters use the mapping
 
 An unannotated parameter `def x(foo):` is interpreted as `def x(foo: Foo)` if the mapping has
-`foo = "Foo"`. The implicit annotation is visible both inside the function body and at every
-call site.
+`foo = "Foo"`. The implicit annotation is visible both inside the function body and at every call
+site.
 
 ```toml
 [analysis.names-to-types]
@@ -147,8 +147,8 @@ reveal_type(f(5))  # revealed: int
 
 ## Attribute access on the project's own class uses the mapping
 
-The mapping overrides whatever the type checker resolved for the attribute, so a project can say
-"in this codebase `user` always means our `User`" once.
+The mapping overrides whatever the type checker resolved for the attribute, so a project can say "in
+this codebase `user` always means our `User`" once.
 
 ```toml
 [analysis.names-to-types]
@@ -167,8 +167,8 @@ reveal_type(req.user)  # revealed: bytes
 ## Attribute access on a dynamic receiver uses the mapping
 
 When the receiver has an unknown/dynamic type, the attribute's type is normally `Unknown` too.
-Nothing is known about the attribute either way, so the project's convention is the best
-information available.
+Nothing is known about the attribute either way, so the project's convention is the best information
+available.
 
 ```toml
 [analysis.names-to-types]
@@ -182,10 +182,10 @@ def handle(request):
 
 ## Attribute access on a class from outside the project is not affected
 
-A class the project doesn't own owns its own attributes: `requests.Response.json` is a method, and
-a convention that `json` means `dict` must not turn it into one. Use
-`[tool.ty.analysis.attribute-types]`, which is keyed by `module.path.Class.attribute`,
-to declare an attribute on someone else's class.
+A class the project doesn't own owns its own attributes: `requests.Response.json` is a method, and a
+convention that `json` means `dict` must not turn it into one. Use
+`[tool.ty.analysis.attribute-types]`, which is keyed by `module.path.Class.attribute`, to declare an
+attribute on someone else's class.
 
 ```toml
 [environment]
@@ -236,7 +236,7 @@ class Request:
 from vendorlib import Request
 
 def handle(request: Request):
-    # error: [unresolved-attribute] "Object of type `Request` has no attribute `user`"
+    # error: [missing-attribute] "Object of type `Request` has no attribute `user`"
     reveal_type(request.user)  # revealed: Unknown
 ```
 
@@ -348,4 +348,3 @@ from vendorlib import path, takes
 reveal_type(path)  # revealed: int
 takes(1)
 ```
-

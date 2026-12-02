@@ -54,7 +54,10 @@ pub(crate) fn resolve_implicit_declared_type<'db>(
     file: ProgramFile<'db>,
     name: &str,
 ) -> Option<Type<'db>> {
-    let type_path = db.analysis_settings(file.file(db)).names_to_types.get(name)?;
+    let type_path = db
+        .analysis_settings(file.file(db))
+        .names_to_types
+        .get(name)?;
     // Cloning is necessary because the borrow from `db` is invalidated by the
     // subsequent `resolve_module` / `imported_symbol` calls (which also touch
     // the db).

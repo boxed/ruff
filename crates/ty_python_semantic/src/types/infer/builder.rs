@@ -34,8 +34,8 @@ use super::{
     OtherDefinitionInferenceExtra, ScopeInference, ScopeInferenceExtra, infer_deferred_types,
     infer_definition_types, infer_expression_types, infer_unpack_types,
 };
-use crate::diagnostic::format_enumeration;
 use crate::attribute_types::resolve_attribute_type;
+use crate::diagnostic::format_enumeration;
 use crate::names_to_types::{file_is_first_party, resolve_implicit_declared_type};
 use crate::place::{
     DefinedPlace, Definedness, LookupError, Place, PlaceAndQualifiers, TypeOrigin,
@@ -1847,14 +1847,20 @@ impl<'db, 'ast> TypeInferenceBuilder<'db, 'ast> {
         //
         // Variadic parameters (`*args`, `**kwargs`) are skipped: their symbol
         // names refer to a tuple / dict at runtime, not to a single value of
-        // the mapped type.
+        // the mapped type. Imports are skipped too: `from mod import path`
+        // takes its type from `mod`, which the mapping describes on its own
+        // terms (or, for a third-party module, not at all).
         let mut implicit_declared = false;
         if type_context.expected_type().is_none()
             && !qualifier_only
+            && !binding.kind(db).is_import()
             && !is_variadic_parameter_definition(binding.kind(db))
             && let PlaceExprRef::Symbol(symbol) = place_table.place(place_id)
-            && let Some(implicit_ty) =
-                resolve_implicit_declared_type(self.db(), self.program_file(), symbol.name().as_str())
+            && let Some(implicit_ty) = resolve_implicit_declared_type(
+                self.db(),
+                self.program_file(),
+                symbol.name().as_str(),
+            )
         {
             type_context = TypeContext::from(implicit_ty);
             implicit_declared = true;
@@ -11874,9 +11880,9 @@ impl<'db, 'ast> TypeInferenceBuilder<'db, 'ast> {
             value_type = Type::TypeVar(bound_typevar);
         }
 
-        // If a `attribute-types` entry applies to this receiver and
+        // If an `attribute-types` entry applies to this receiver and
         // attribute, return its configured type immediately. This bypasses the
-        // normal lookup (and any `unresolved-attribute` diagnostic) since the
+        // normal lookup (and any `missing-attribute` diagnostic) since the
         // user has explicitly declared that the attribute exists at runtime.
         if let Some(attribute_ty) =
             resolve_attribute_type(db, self.program_file(), value_type, attr.id.as_str())
@@ -12047,7 +12053,7 @@ impl<'db, 'ast> TypeInferenceBuilder<'db, 'ast> {
                                     db,
                                     class.class_literal(db).program_file(db).resolver_file(db),
                                 )
-                                    .is_some_and(|m| m.name(db).as_str() == "django.http.request")
+                                .is_some_and(|m| m.name(db).as_str() == "django.http.request")
                             } else {
                                 false
                             }

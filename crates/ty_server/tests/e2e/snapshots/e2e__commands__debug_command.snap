@@ -178,6 +178,12 @@ Settings: Settings {
             regex_set: RegexSet([]),
             globs: [],
         },
+        names_to_types: NamesToTypesMap {
+            entries: {},
+        },
+        attribute_types: AttributeTypesMap {
+            by_attr: {},
+        },
     },
     overrides: [],
 }

@@ -263,14 +263,12 @@ fn attribute_types_unresolvable_paths_warn() -> anyhow::Result<()> {
       |
     3 | "AnonymousUser.has_group" = "builtins.bool"
       | ^^^^^^^^^^^^^^^^^^^^^^^^^ use a fully-qualified path like `package.module.Class.attribute`; only a bare name resolves against `builtins`
-      |
 
     warning[invalid-attribute-type]: Invalid type path
      --> ty.toml:4:29
       |
     4 | "app.AnonymousUser.is_ok" = "app.NoSuchType"
       |                             ^^^^^^^^^^^^^^^^ expected a dotted path to a class or a `Callable[[...], ...]`; a bare name resolves against `builtins`
-      |
 
     Found 2 diagnostics
 

@@ -43,10 +43,10 @@ use ty_python_core::platform::PythonPlatform;
 use ty_python_core::program::{
     MisconfigurationStrategy, Program, ProgramSettings, PythonEnvironmentError,
 };
-use ty_python_semantic::lint::{Level, LintRegistry, LintSource, RuleSelection};
 use ty_python_semantic::attribute_types::{
     AttributeTypesMap, config_type_resolves, dotted_path_resolves,
 };
+use ty_python_semantic::lint::{Level, LintRegistry, LintSource, RuleSelection};
 use ty_python_semantic::names_to_types::NamesToTypesMap;
 use ty_python_semantic::{
     AnalysisSettings, PythonEnvironment, PythonVersionFileSource, PythonVersionSource,
@@ -2035,7 +2035,7 @@ pub struct AnalysisOptions {
     ///
     /// When ty resolves `obj.attribute` and `obj` is an instance of the named
     /// class (or a subclass), or the class object itself, the configured type
-    /// wins over the normal lookup; no `unresolved-attribute` diagnostic is
+    /// wins over the normal lookup; no `missing-attribute` diagnostic is
     /// emitted even if the attribute is not declared on the class.
     #[serde(skip_serializing_if = "Option::is_none")]
     #[option(
@@ -2145,17 +2145,16 @@ impl AnalysisOptions {
             names_to_types_default
         };
 
-        let attribute_types =
-            if let Some(attribute_types) = attribute_types {
-                AttributeTypesMap::from_entries(
-                    attribute_types
-                        .inner
-                        .iter()
-                        .map(|(key, ty)| (key.as_str(), ty.as_str())),
-                )
-            } else {
-                attribute_types_default
-            };
+        let attribute_types = if let Some(attribute_types) = attribute_types {
+            AttributeTypesMap::from_entries(
+                attribute_types
+                    .inner
+                    .iter()
+                    .map(|(key, ty)| (key.as_str(), ty.as_str())),
+            )
+        } else {
+            attribute_types_default
+        };
 
         AnalysisSettings {
             return_type_inference: return_type_inference.unwrap_or(return_type_inference_default),
@@ -2222,7 +2221,7 @@ impl FromIterator<(RangedValue<String>, RangedValue<String>)> for AttributeTypes
 /// path (the key, minus its last segment) and type path (the value). Returns a
 /// warning for every path that cannot be resolved, since such an entry is
 /// silently ignored and the configured attribute keeps reporting
-/// `unresolved-attribute`.
+/// `missing-attribute`.
 ///
 /// This must run *after* the [`Program`] is initialized (i.e. at check time):
 /// at config-load time the search paths are not yet set up, so every path would
@@ -2264,7 +2263,7 @@ pub(crate) fn validate_attribute_types<'db>(
             diagnostics.push(
                 OptionDiagnostic::new(
                     DiagnosticId::InvalidAttributeType,
-                    format!("Type `{}` could not be resolved", &**value),
+                    format!("Type `{}` could not be resolved", **value),
                     Severity::Warning,
                 )
                 .with_source_sub(

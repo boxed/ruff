@@ -79,7 +79,7 @@ impl AttributeTypesMap {
     }
 }
 
-/// If a `attribute-types` entry applies to `receiver` for the given
+/// If an `attribute-types` entry applies to `receiver` for the given
 /// `attr_name`, resolve it to the configured `Type`. Returns `None` if no
 /// entry matches (either no class match, or the configured type path cannot
 /// be resolved).
@@ -152,7 +152,11 @@ impl<'db> Modules<'db> {
 /// Argument and return types are themselves type expressions, resolved
 /// recursively. Returns `None` if the expression uses an unsupported construct
 /// or any referenced name cannot be resolved.
-fn resolve_config_type<'db>(db: &'db dyn Db, modules: Modules<'db>, value: &str) -> Option<Type<'db>> {
+fn resolve_config_type<'db>(
+    db: &'db dyn Db,
+    modules: Modules<'db>,
+    value: &str,
+) -> Option<Type<'db>> {
     let parsed = parse_expression(value).ok()?;
     eval_type_expression(db, modules, parsed.expr())
 }
@@ -274,7 +278,7 @@ fn resolve_dotted_instance<'db>(
     class_type.to_instance_approximation(db, &env)
 }
 
-/// Whether a dotted *class path* (the key prefix of a `attribute-types`
+/// Whether a dotted *class path* (the key prefix of an `attribute-types`
 /// entry) resolves, without a file-specific "desperate" fallback. Used to
 /// validate config entries up front.
 pub fn dotted_path_resolves<'db>(db: &'db dyn Db, program: Program<'db>, dotted: &str) -> bool {

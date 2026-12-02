@@ -542,8 +542,8 @@ impl Project {
                     self.program(db),
                     attributes,
                 )
-                    .iter()
-                    .map(OptionDiagnostic::to_diagnostic),
+                .iter()
+                .map(OptionDiagnostic::to_diagnostic),
             );
         }
 

@@ -1018,7 +1018,7 @@ pub enum DiagnosticId {
     /// (`myapp.models.AnonymousUser.attr`); only that resolves against
     /// `builtins`. An entry whose class or type path cannot be resolved is
     /// silently ignored, which usually means the attribute still reports
-    /// `unresolved-attribute`.
+    /// `missing-attribute`.
     InvalidAttributeType,
 
     /// An `include` glob without any patterns.

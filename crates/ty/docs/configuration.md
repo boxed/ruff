@@ -943,6 +943,9 @@ emitted even if the attribute is not declared on the class.
 === "pyproject.toml"
 
     ```toml
+    [[tool.ty.overrides]]
+    include = ["src"]
+
     [tool.ty.overrides.analysis]
     [tool.ty.analysis.attribute-types]
     "django.http.HttpRequest.user" = "mypkg.User"
@@ -952,6 +955,9 @@ emitted even if the attribute is not declared on the class.
 === "ty.toml"
 
     ```toml
+    [[overrides]]
+    include = ["src"]
+
     [overrides.analysis]
     [analysis.attribute-types]
     "django.http.HttpRequest.user" = "mypkg.User"
@@ -983,6 +989,9 @@ See `docs/names-to-types.md` for the full specification.
 === "pyproject.toml"
 
     ```toml
+    [[tool.ty.overrides]]
+    include = ["src"]
+
     [tool.ty.overrides.analysis]
     # Override framework stubs by declaring that `user` is always our `User`,
     # and `count` is always an `int`.
@@ -994,6 +1003,9 @@ See `docs/names-to-types.md` for the full specification.
 === "ty.toml"
 
     ```toml
+    [[overrides]]
+    include = ["src"]
+
     [overrides.analysis]
     # Override framework stubs by declaring that `user` is always our `User`,
     # and `count` is always an `int`.
